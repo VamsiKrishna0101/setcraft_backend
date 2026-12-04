@@ -62,6 +62,10 @@ export async function localizedCoaching(text: string | null | undefined, locale:
   const task = (async () => {
     if (!process.env.OPENAI_API_KEY) return text;
     try {
+      // Translating coaching text is AI sharing too: skip it once the member
+      // has withdrawn AI consent and show the original text instead.
+      const { hasAiPlanningConsent } = await import('../modules/privacy/ai_consent');
+      if (!await hasAiPlanningConsent(owner)) return text;
       const ai = new OpenAIContentClient({ timeoutMs: 20000, reasoningEffort: "low" });
       const response = await ai.generateContent({
         model: process.env.OPENAI_TRANSLATION_MODEL || process.env.OPENAI_PHYSIQUE_MODEL || defaultAIModel(),

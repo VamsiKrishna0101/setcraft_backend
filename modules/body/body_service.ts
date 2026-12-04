@@ -23,6 +23,7 @@ import { analyzePhysiquePhotos } from "./physique_review";
 import {buildPhysiqueDashboard, compositionReadingsSchema, unavailableGeometry, geometrySchema} from './physique_dashboard';
 import { coachBodyMeasurements, BodyCoachingError } from "./body_coaching";
 import { getTrainingMap } from "../heatmap/training_map_service";
+import { hasAiPlanningConsent } from "../privacy/ai_consent";
 import { invalidateProgress } from "../progress/progress_cache";
 import { realSnapshotWhere, isRealBodyEntry } from "../../utils/real_data";
 import {
@@ -230,7 +231,10 @@ export async function createBodyEntry(
     observations: unknown[] = [],
     modelVersion: string | null = null,
     quality: Record<string, unknown> = {};
-  if (input.requestCoaching && profile && profile.age >= 18) {
+  // Measurement coaching sends profile and measurements to the AI provider:
+  // only with the member's current AI sharing consent (App Review 5.1.2(i)).
+  if (input.requestCoaching && profile && profile.age >= 18 &&
+      await hasAiPlanningConsent(userId)) {
     try {
       const training = await getTrainingMap(
         userId,

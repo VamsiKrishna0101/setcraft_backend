@@ -10,6 +10,10 @@ export async function assertAiPlanningConsent(userId:string) {
     throw new PlannerError("AI_CONSENT_REQUIRED","Review AI data sharing before creating a new plan.",403);
   }
 }
+/** Non-throwing check for optional AI work (coaching, translation). */
+export async function hasAiPlanningConsent(userId:string):Promise<boolean> {
+  try { await assertAiPlanningConsent(userId); return true; } catch { return false; }
+}
 export async function assertCurrentAiPlanningConsent() {
   const owner=aiPlanningOwner.getStore();
   // Other tooling uses this model without personal account context. The planner
