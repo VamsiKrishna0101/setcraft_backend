@@ -10,7 +10,14 @@ try {
   const refresh=jwt.sign({userId:'synthetic-owner'},process.env.JWT_REFRESH_SECRET!,{expiresIn:'1h'});
   const result=await refreshSession(refresh);
   assert.equal((jwt.verify(result.tokens.accessToken,process.env.JWT_ACCESS_SECRET!) as jwt.JwtPayload).userId,'synthetic-owner');
-  assert.equal(result.tokens.refreshToken,refresh);
+  // Rotation: a new 30-day refresh token for the same member, never the old one.
+  assert.notEqual(result.tokens.refreshToken,refresh);
+  const rotated=jwt.verify(result.tokens.refreshToken,process.env.JWT_REFRESH_SECRET!) as jwt.JwtPayload;
+  assert.equal(rotated.userId,'synthetic-owner');
+  assert.equal('email' in rotated,false);
+  assert.equal(rotated.exp!-rotated.iat!,30*86400);
+  const again=await refreshSession(result.tokens.refreshToken);
+  assert.equal((jwt.verify(again.tokens.accessToken,process.env.JWT_ACCESS_SECRET!) as jwt.JwtPayload).userId,'synthetic-owner');
   const expired=jwt.sign({userId:'synthetic-owner'},process.env.JWT_REFRESH_SECRET!,{expiresIn:-1});
   await assert.rejects(refreshSession(expired));
   await assert.rejects(refreshSession(jwt.sign({userId:'missing'},process.env.JWT_REFRESH_SECRET!)));

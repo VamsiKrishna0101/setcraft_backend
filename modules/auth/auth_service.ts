@@ -10,9 +10,13 @@ const JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET!;
 const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET!;
 const SALT_ROUNDS = 12;
 
+// A session ends after 30 days without opening the app. Each refresh issues a
+// new refresh token, so members who keep using the app stay signed in.
+const REFRESH_LIFETIME = "30d";
+
 export function generateTokens(userId: string, email: string) {
     const accessToken = jwt.sign({ userId, email }, JWT_ACCESS_SECRET, { expiresIn: "15m" });
-    const refreshToken = jwt.sign({ userId }, JWT_REFRESH_SECRET, { expiresIn: "7d" });
+    const refreshToken = jwt.sign({ userId }, JWT_REFRESH_SECRET, { expiresIn: REFRESH_LIFETIME });
     return { accessToken, refreshToken };
 }
 
@@ -23,9 +27,8 @@ export async function refreshSession(refreshToken: string) {
     }
     const user = await prisma.user.findUnique({ where: { id: payload.userId }, select: { id: true, email: true } });
     if (!user) throw new Error('Invalid refresh session');
-    // Keep the original seven-day refresh lifetime; this does not extend it.
-    const accessToken = jwt.sign({ userId: user.id, email: user.email }, JWT_ACCESS_SECRET, { expiresIn: '15m' });
-    return { tokens: { accessToken, refreshToken } };
+    // Rotate: a fixed lifetime signed active members out mid-use every 7 days.
+    return { tokens: generateTokens(user.id, user.email) };
 }
 
 export async function sendOtp({ email }: SendOtpInput) {
