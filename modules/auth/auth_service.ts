@@ -58,10 +58,13 @@ export async function registerUser(input: RegisterInput): Promise<AuthResponse> 
             select: { id: true, email: true, isVerified: true },
         });
 
-        const onboardingData = await tx.onboarding.create({
-            data: { userId: user.id, ...onboarding,
-                ...(onboarding.equipmentIds ? {equipment: equipmentCategories(onboarding.equipmentIds)} : {}) },
-        });
+        // Without answers only the account is created; onboarding follows.
+        const onboardingData = onboarding
+            ? await tx.onboarding.create({
+                data: { userId: user.id, ...onboarding,
+                    ...(onboarding.equipmentIds ? {equipment: equipmentCategories(onboarding.equipmentIds)} : {}) },
+            })
+            : null;
 
 
         return { user, onboardingData };

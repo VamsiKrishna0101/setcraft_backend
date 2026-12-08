@@ -14,7 +14,9 @@ export const VerifyOtpSchema = z.object({
 export const RegisterSchema = z.object({
     email: z.email("Invalid email address"),
     password: z.string().min(8, "Password should be at least 8 characters"),
-    onboarding: createOnboardingSchema,
+    // Missing when someone creates an account from the login page: the app
+    // then runs onboarding and saves the profile, as it does for Apple/Google.
+    onboarding: createOnboardingSchema.optional(),
 });
 
 export const LoginSchema = z.object({
