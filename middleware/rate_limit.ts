@@ -82,6 +82,20 @@ export const rateLimits = {
     strict: true,
     rules: [{ scope: "user", limit: 3, seconds: 3600 }],
   },
+  // Asking for the starter plan again returns the same plan unless the answers
+  // changed. Going back to edit answers or retrying must not lock a new member
+  // out of onboarding for an hour, so it has its own budget.
+  starterPlan: {
+    strict: true,
+    rules: [{ scope: "user", limit: 10, seconds: 3600 }],
+  },
+  // Checking a saved plan before checkout or before opening it is a database
+  // read. It never spends the AI planning budget (App Review was blocked on
+  // "Open my plan" for an hour when it did).
+  planCheck: {
+    strict: false,
+    rules: [{ scope: "user", limit: 120, seconds: 3600 }],
+  },
   schedulePreview: {
     strict: true,
     rules: [{scope: 'user', limit: 60, seconds: 60}],

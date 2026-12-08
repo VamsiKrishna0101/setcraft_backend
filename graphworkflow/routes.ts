@@ -56,7 +56,7 @@ router.get(
 );
 router.post(
   "/starter/validate",
-  rateLimit("generatePlan"),
+  rateLimit("planCheck"),
   handleRequest(async (request, response) => {
     const input = z.object({ planId: z.uuid() }).strict().parse(request.body);
     await assertStarterReady(request.user!.userId, input.planId);
@@ -65,7 +65,7 @@ router.post(
 );
 router.post(
   "/starter",
-  rateLimit("generatePlan"),
+  rateLimit("starterPlan"),
   handleRequest(async (request, response) => {
     const input = z
       .object({ timezone: z.string().min(1).max(80) })

@@ -7,6 +7,8 @@ import jwt from "jsonwebtoken";
 import prisma from "../config/prisma";
 import redis, { rateLimitRedis } from "../config/redis";
 import authRoutes from "../modules/auth/auth_routes";
+import plannerRoutes from "../graphworkflow/routes";
+import { closePlanner } from "../graphworkflow/worker";
 import {
   consumeRateLimit,
   rateLimit,
@@ -57,10 +59,12 @@ async function testHttp() {
   const originalStore = rateLimitStore.consume;
   const originalFind = prisma.user.findUnique;
   const originalGet = redis.get;
+  const originalRun = prisma.weeklyPlanRun.findFirst;
   const seen: string[] = [];
   let calls = 0;
   let fail = false;
   let block = false;
+  let blockPolicy: string | null = null;
 
   const app = express();
   app.set("trust proxy", trustedProxies(""));
@@ -77,6 +81,7 @@ async function testHttp() {
   app.post("/scan", rateLimit("photoScan"), (_req, res) => res.sendStatus(200));
   app.options("/login", rateLimit("login"), (_req, res) => res.sendStatus(204));
   app.use("/auth", authRoutes);
+  app.use("/plans", plannerRoutes);
   app.get("/ip", (req, res) => res.json({ ip: req.ip }));
 
   const counts = new Map<string, number>();
@@ -85,6 +90,8 @@ async function testHttp() {
     seen.push(...buckets.map((bucket) => bucket.key));
     if (
       block ||
+      (blockPolicy &&
+        buckets.some((bucket) => bucket.key.includes(`:${blockPolicy}:`))) ||
       buckets.some((bucket) => (counts.get(bucket.key) ?? 0) >= bucket.limit)
     ) {
       return { allowed: false, retryAfterSeconds: 42 };
@@ -104,6 +111,10 @@ async function testHttp() {
     key === "user:rate-limit-test-owner"
       ? { id: "rate-limit-test-owner", email: "fixture@example.invalid" }
       : null) as typeof redis.get;
+  // No starter run exists for the fixture, so a check that passes its limit
+  // answers 404 without reading or writing real plans.
+  prisma.weeklyPlanRun.findFirst = (async () =>
+    null) as unknown as typeof prisma.weeklyPlanRun.findFirst;
 
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -204,6 +215,39 @@ async function testHttp() {
     );
     app.set("trust proxy", trustedProxies(""));
 
+    // App Review: building the starter, the checkout check and "Open my plan"
+    // used to share the 3-per-hour AI budget, so the fourth tap was refused
+    // for an hour. Checking a plan must never spend or hit that budget.
+    seen.length = 0;
+    const planId = randomUUID();
+    for (let index = 0; index < 8; index++) {
+      const check = await fetch(base + "/plans/starter/validate", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ planId }),
+      });
+      assert.equal(check.status, 404, "plan check must reach its handler");
+    }
+    assert.ok(seen.some((key) => key.includes(":planCheck:")));
+    assert.ok(!seen.some((key) => key.includes(":generatePlan:")));
+    // Asking for the starter again has its own budget; a full one refuses the
+    // request before any planning work starts.
+    seen.length = 0;
+    blockPolicy = "starterPlan";
+    assert.equal(
+      (
+        await fetch(base + "/plans/starter", {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ timezone: "America/Los_Angeles" }),
+        })
+      ).status,
+      429,
+    );
+    assert.ok(seen.some((key) => key.includes(":starterPlan:")));
+    assert.ok(!seen.some((key) => key.includes(":generatePlan:")));
+    blockPolicy = null;
+
     block = true;
     for (const route of [
       "send-otp",
@@ -221,12 +265,13 @@ async function testHttp() {
       429,
     );
     console.log(
-      "HTTP: shared identities, localization, outages and private-profile access passed.",
+      "HTTP: shared identities, localization, outages, plan checks and private-profile access passed.",
     );
   } finally {
     rateLimitStore.consume = originalStore;
     prisma.user.findUnique = originalFind;
     redis.get = originalGet;
+    prisma.weeklyPlanRun.findFirst = originalRun;
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
@@ -281,4 +326,7 @@ main()
     console.error(error);
     process.exitCode = 1;
   })
-  .finally(() => prisma.$disconnect());
+  .finally(async () => {
+    await closePlanner();
+    await prisma.$disconnect();
+  });
